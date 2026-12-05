@@ -1,0 +1,43 @@
+name: montage
+on:
+  workflow_dispatch:
+    inputs:
+      cfg:
+        description: "montage config json"
+        required: true
+jobs:
+  montage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pillow arabic-reshaper python-bidi
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: build
+        env:
+          CFG: ${{ inputs.cfg }}
+        run: |
+          python -c "import json,os; c=json.loads(os.environ['CFG']); c['outdir']='out'; json.dump(c, open('cfg.json','w'), ensure_ascii=False)"
+          python montage.py cfg.json > result.json
+          cat result.json
+      - name: publish
+        run: |
+          git config user.name sayyad-bot
+          git config user.email bot@sayyad.local
+          git add -f out
+          git commit -m "montage run ${{ github.run_id }}" || echo "nothing to commit"
+          git push
+      - name: notify
+        env:
+          BRAIN_URL: https://elsayyad-ai.pages.dev
+          BRAIN_KEY: ${{ secrets.BRAIN_KEY }}
+        run: python montage_notify.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: montage-out
+          path: out/*.mp4
+          retention-days: 3
