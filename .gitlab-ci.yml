@@ -1,0 +1,13 @@
+# نفس الشغل على GitLab: نفس browse.py، المتغيرات TARGET_URL و BRAIN_KEY (محمي) من إعدادات المشروع، والتشغيل بـ trigger API.
+browse:
+  image: mcr.microsoft.com/playwright/python:v1.49.0-noble
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "web"'
+  variables:
+    BRAIN_URL: https://elsayyad-ai.pages.dev
+  script:
+    - python browse.py
+  artifacts:
+    paths: [shot.png]
+    expire_in: 3 days
+    when: always
