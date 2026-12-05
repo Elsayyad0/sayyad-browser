@@ -1,0 +1,28 @@
+name: browse
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "https page to open"
+        required: true
+jobs:
+  browse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright && playwright install --with-deps chromium
+      - run: python browse.py
+        env:
+          TARGET_URL: ${{ inputs.url }}
+          BRAIN_URL: https://elsayyad-ai.pages.dev
+          BRAIN_KEY: ${{ secrets.BRAIN_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shot
+          path: shot.png
+          retention-days: 3
