@@ -43,14 +43,13 @@ def fetch(url, suffix):
     return path
 
 def bg_from_image(path):
+    # الصورة بتغطي الإطار كله (زي أي إعلان حقيقي): تكبير + قص من النص
     im = Image.open(path).convert("RGB")
-    # نغطي 1080×1920 مع قص من النص
     scale = max(W / im.width, H / im.height)
     im = im.resize((int(im.width * scale) + 1, int(im.height * scale) + 1), Image.LANCZOS)
     left = (im.width - W) // 2
     top = (im.height - H) // 2
-    im = im.crop((left, top, left + W, top + H))
-    return im
+    return im.crop((left, top, left + W, top + H))
 
 def gradient(seed=0):
     top = (18 + seed * 12 % 40, 22 + seed * 7 % 30, 30 + seed * 11 % 40)
@@ -82,12 +81,16 @@ def scene(bg, caption, out, seconds, idx):
     base = bg.copy()
     ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
-    d.rectangle([0, int(H * 0.55), W, H], fill=(0, 0, 0, 165))
+    # سكرم متدرّج من الشفاف للأسود (مش مستطيل صلب) — يبان احترافي والكلام يتقري
+    top_y = int(H * 0.42)
+    for y in range(top_y, H):
+        t = (y - top_y) / max(1, (H - top_y))
+        d.line([(0, y), (W, y)], fill=(0, 0, 0, int(215 * (t ** 1.35))))
     base = Image.alpha_composite(base.convert("RGBA"), ov)
     d = ImageDraw.Draw(base)
     font = ImageFont.truetype(FONT_PATH, 84)
     lines = wrap(d, ar(caption), font, W - 140)
-    y = int(H * 0.62)
+    y = int(H * 0.70)
     for ln in lines[:5]:
         d.text((W // 2, y), ln, font=font, fill=(255, 255, 255), anchor="ma")
         y += 108
@@ -147,7 +150,29 @@ def main():
         for c in clips:
             f.write("file '" + os.path.abspath(c) + "'\n")
     silent = os.path.join(outdir, f"{name}_silent.mp4")
-    run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", silent])
+    # انتقالات ناعمة: xfade 0.4s بين كل مشهد واللي بعده (قاعدة أحمد: مفيش قطع حاد)
+    if len(clips) > 1:
+        durs = [dur_of(c) for c in clips]
+        ins = []
+        for c in clips:
+            ins += ["-i", c]
+        filt = []
+        # توحيد كل مقطع (fps/timebase/format) قبل الدمج — من غير كده xfade بيرفض
+        for i in range(len(clips)):
+            filt.append(f"[{i}:v]fps={FPS},format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v{i}in]")
+        cur = "v0in"
+        acc = durs[0]
+        fade = 0.4
+        for i in range(1, len(clips)):
+            off = max(0.0, acc - fade)
+            lbl = f"v{i}"
+            filt.append(f"[{cur}][v{i}in]xfade=transition=fade:duration={fade}:offset={off:.3f}[{lbl}]")
+            cur = lbl
+            acc = acc + durs[i] - fade
+        run(["ffmpeg", "-y", *ins, "-filter_complex", ";".join(filt), "-map", f"[{cur}]",
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", silent])
+    else:
+        run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", silent])
     final = os.path.join(outdir, name + ".mp4")
     if audio:
         run(["ffmpeg", "-y", "-i", silent, "-i", audio, "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", final])
