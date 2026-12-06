@@ -1,0 +1,4 @@
+file '/home/runner/work/sayyad-browser/sayyad-browser/out/ad-live4_s0.mp4'
+file '/home/runner/work/sayyad-browser/sayyad-browser/out/ad-live4_s1.mp4'
+file '/home/runner/work/sayyad-browser/sayyad-browser/out/ad-live4_s2.mp4'
+file '/home/runner/work/sayyad-browser/sayyad-browser/out/ad-live4_end.mp4'
