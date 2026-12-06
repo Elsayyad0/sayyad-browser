@@ -135,12 +135,21 @@ def main():
     for i, line in enumerate(script):
         clips.append(scene(imgs[i % len(imgs)], line, os.path.join(outdir, f"{name}_s{i}"), per, i))
     # كارت النهاية
-    end = gradient(3)
+    try:
+        end = imgs[-1].copy()
+        end = end.filter(ImageFilter.GaussianBlur(14))
+        end = Image.blend(end, Image.new("RGB", (W, H), (0, 0, 0)), 0.62)
+    except Exception:
+        end = gradient(3)
     d = ImageDraw.Draw(end)
     big = ImageFont.truetype(FONT_PATH, 110)
     d.text((W // 2, H // 2 - 60), ar(BRAND), font=big, fill=(255, 214, 102), anchor="ma")
     sub = ImageFont.truetype(FONT_PATH, 54)
     d.text((W // 2, H // 2 + 90), ar(cfg.get("cta", "للتواصل والطلب")), font=sub, fill=(255, 255, 255), anchor="ma")
+    phone = str(cfg.get("phone", "") or "").strip()
+    if phone:
+        ph = ImageFont.truetype(FONT_PATH, 72)
+        d.text((W // 2, H // 2 + 210), phone, font=ph, fill=(255, 255, 255), anchor="ma")
     endp = os.path.join(outdir, f"{name}_end.png")
     end.convert("RGB").save(endp)
     run(["ffmpeg", "-y", "-loop", "1", "-i", endp, "-t", "2.2", "-vf", f"scale={W}:{H},format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", os.path.join(outdir, f"{name}_end.mp4")])
@@ -174,8 +183,33 @@ def main():
     else:
         run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", silent])
     final = os.path.join(outdir, name + ".mp4")
-    if audio:
+    total = dur_of(silent)
+    # موسيقى خلفية مستمرة: بيد هادئ متولّد محليًا (مفيش حقوق ولا تكلفة) — الصوت ما بيقطعش بين المشاهد
+    music = os.path.join(outdir, f"{name}_music.wav")
+    if cfg.get("music", True):
+        try:
+            dur = max(2.0, total + 0.3)
+            run(["ffmpeg", "-y", "-f", "lavfi", "-i",
+                 f"sine=frequency=110:duration={dur:.2f}",
+                 "-f", "lavfi", "-i", f"sine=frequency=164.81:duration={dur:.2f}",
+                 "-f", "lavfi", "-i", f"sine=frequency=220:duration={dur:.2f}",
+                 "-filter_complex",
+                 "[0:a]volume=0.30[a0];[1:a]volume=0.20[a1];[2:a]volume=0.12[a2];"
+                 "[a0][a1][a2]amix=inputs=3:normalize=0,tremolo=f=0.15:d=0.35,lowpass=f=900,"
+                 f"afade=t=in:st=0:d=0.6,afade=t=out:st={max(0.0, dur-0.9):.2f}:d=0.9[out]",
+                 "-map", "[out]", "-ar", "44100", "-ac", "2", music])
+        except SystemExit:
+            music = None
+    else:
+        music = None
+    if audio and music:
+        run(["ffmpeg", "-y", "-i", silent, "-i", audio, "-i", music,
+             "-filter_complex", "[1:a]volume=1.0[v];[2:a]volume=0.22[m];[v][m]amix=inputs=2:duration=first:dropout_transition=0[a]",
+             "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-shortest", "-movflags", "+faststart", final])
+    elif audio:
         run(["ffmpeg", "-y", "-i", silent, "-i", audio, "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", final])
+    elif music:
+        run(["ffmpeg", "-y", "-i", silent, "-i", music, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", final])
     else:
         run(["ffmpeg", "-y", "-i", silent, "-c", "copy", "-movflags", "+faststart", final])
     info = {"out": final, "seconds": round(dur_of(final), 2), "scenes": len(clips), "audio": bool(audio), "size": os.path.getsize(final)}
